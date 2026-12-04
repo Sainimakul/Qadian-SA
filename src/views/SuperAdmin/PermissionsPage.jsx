@@ -148,9 +148,8 @@ export default function PermissionsPage() {
 
   const isSuperAdmin = currentUser?.role === "superadmin";
   const currentUserPerms = useMemo(() => parsePermissions(currentUser?.permissions), [currentUser?.permissions]);
-  const canAccessPermissions = !currentUser
-    || isSuperAdmin
-    || (currentUser.role === "super_manager" && currentUserPerms.includes("permissions"));
+  const canAccessPermissions = isSuperAdmin
+    || (currentUser?.role === "super_manager" && currentUserPerms.includes("permissions"));
 
   const availableRoles = useMemo(
     () => ALL_ROLES.filter(r => !r.superAdminOnly || isSuperAdmin),
@@ -196,10 +195,7 @@ export default function PermissionsPage() {
   }, []);
 
   const loadRoleUsers = useCallback(async () => {
-    if (!canAccessPermissions) {
-      setLoadingUsers(false);
-      return;
-    }
+    if (!canAccessPermissions) return;
     setLoadingUsers(true);
     try {
       const targetRoles = availableRoles.map(r => r.key);
@@ -207,18 +203,18 @@ export default function PermissionsPage() {
         targetRoles.map(role => fetchAllUsersPaginated({ role }))
       );
 
-      let merged = [];
-      let allSucceeded = results.every(r => r.success);
+      let merged = results.flatMap(result => result.users);
+      const failed = results.find(result => !result.success);
 
-      if (allSucceeded) {
-        merged = results.flatMap(r => r.users);
-      } else {
+      if (failed && isSuperAdmin) {
         const fallback = await fetchAllUsersPaginated({});
         if (!fallback.success) {
           toast.error(fallback.message || "Failed to load users.");
           return;
         }
         merged = fallback.users;
+      } else if (failed) {
+        toast.error(failed.message || "Failed to load users.");
       }
 
       const allowedSet = new Set(targetRoles);
@@ -238,7 +234,7 @@ export default function PermissionsPage() {
     } finally {
       setLoadingUsers(false);
     }
-  }, [availableRoles, canAccessPermissions, fetchAllUsersPaginated]);
+  }, [availableRoles, canAccessPermissions, fetchAllUsersPaginated, isSuperAdmin]);
 
   useEffect(() => {
     loadRoleUsers();
@@ -331,6 +327,7 @@ export default function PermissionsPage() {
         const hasModuleAccess =
           next.includes(`${tab.moduleKey}.view`) ||
           next.includes(`${tab.moduleKey}.add`) ||
+          next.includes(`${tab.moduleKey}.add_for_others`) ||
           next.includes(`${tab.moduleKey}.bulk_upload`);
         if (!hasModuleAccess) {
           next.push(`${tab.moduleKey}.view`);
@@ -354,7 +351,7 @@ export default function PermissionsPage() {
 
   const handleResetToRoleDefaults = () => {
     if (!isMobileRoleSelected || !selectedUser) return;
-    setPermissions([...(ROLE_DEFAULT_PERMISSIONS[selectedUser.role] || [])]);
+    setPermissions(resolveMobilePermissions(selectedUser.role));
   };
 
   const handleReset = () => {
@@ -362,7 +359,8 @@ export default function PermissionsPage() {
   };
 
   const handleSave = async () => {
-    if (!selectedUserId || !selectedUser) return;
+    if (!canAccessPermissions || !selectedUserId || !selectedUser) return;
+    if (!availableRoles.some(role => role.key === selectedUser.role)) return;
     setSaving(true);
     try {
       const payload = isMobileRoleSelected
@@ -481,6 +479,10 @@ export default function PermissionsPage() {
     const permittedItems = SUPERADMIN_ROUTES.filter(item => userPerms.includes(item.key));
     return `${permittedItems.length} / ${SUPERADMIN_ROUTES.length}`;
   };
+
+  if (!currentUser) {
+    return <p role="status" style={{ padding: "24px", color: "#667085" }}>Loading permissions…</p>;
+  }
 
   if (!canAccessPermissions) {
     return (
@@ -1363,7 +1365,7 @@ export default function PermissionsPage() {
                                     }}
                                   >
                                     {isChecked && <Check style={{ width: "12px", height: "12px" }} />}
-                                    <span>{ACTION_LABELS[action] || action}</span>
+                                    <span>{mod.actionLabels?.[action] || ACTION_LABELS[action] || action}</span>
                                     {isGrantedOverride && (
                                       <span style={{ fontSize: "10px", opacity: 0.9 }}>+</span>
                                     )}

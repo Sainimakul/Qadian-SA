@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { useSelector } from "react-redux";
+import { getSakhiBeneficiaryPermissions } from "@/config/mobilePermissions";
 import { useLanguage } from "@/context/LanguageContext";
 import { sakhiIncentivesApi, boothsApi } from "@/lib/api";
 import { toast } from "react-toastify";
@@ -28,6 +30,8 @@ const PARTIES = ["AAP", "Congress", "SAD", "BJP", "NOT SURE", "Other"];
 const QUICK_AMOUNTS = ["5000", "4000", "3500", "3000", "2000", "1000", "500"];
 
 export default function SakhiIncentivesPage() {
+  const user = useSelector(state => state.auth.user);
+  const { view: canViewBeneficiaries, add: canAddBeneficiary, edit: canEditBeneficiary, delete: canDeleteBeneficiary, bulk_upload: canBulkUploadBeneficiaries } = getSakhiBeneficiaryPermissions(user);
   const { t } = useLanguage();
 
   // View mode: 'list' or 'bulk'
@@ -470,14 +474,14 @@ export default function SakhiIncentivesPage() {
 
   // ── Beneficiary functions ──
   const fetchBeneficiaries = useCallback(async (sakhiId) => {
-    if (!sakhiId) return;
+    if (!canViewBeneficiaries || !sakhiId) return;
     setBLoading(true);
     try {
       const res = await sakhiIncentivesApi.listBeneficiaries(sakhiId);
       if (res?.success) setBeneficiaries(res.data?.beneficiaries || []);
     } catch { /* silent */ }
     finally { setBLoading(false); }
-  }, []);
+  }, [canViewBeneficiaries]);
 
   const handleOpenAddBeneficiary = () => { setBForm(emptyBForm); setEditBeneficiary(null); setShowBeneficiaryModal(true); };
   const handleOpenEditBeneficiary = (b) => {
@@ -488,6 +492,7 @@ export default function SakhiIncentivesPage() {
 
   const handleSaveBeneficiary = async (e) => {
     e.preventDefault();
+    if (editBeneficiary ? !canEditBeneficiary : !canAddBeneficiary) return;
     if (!bForm.name.trim()) { toast.warn("Beneficiary name is required"); return; }
     const sakhiId = editItem?.id || detailItem?.id;
     if (!sakhiId) return;
@@ -503,7 +508,7 @@ export default function SakhiIncentivesPage() {
   };
 
   const handleConfirmDeleteBeneficiary = async () => {
-    if (!deleteBeneficiaryId) return;
+    if (!canDeleteBeneficiary || !deleteBeneficiaryId) return;
     const sakhiId = editItem?.id || detailItem?.id;
     if (!sakhiId) return;
     try {
@@ -514,6 +519,7 @@ export default function SakhiIncentivesPage() {
   };
 
   const handleBulkBValidate = async () => {
+    if (!canBulkUploadBeneficiaries) return;
     const sakhiId = editItem?.id || detailItem?.id;
     if (!bulkBFile || !sakhiId) { toast.error("Please select a file"); return; }
     setBulkBParsing(true);
@@ -528,6 +534,7 @@ export default function SakhiIncentivesPage() {
   };
 
   const handleBulkBConfirm = async () => {
+    if (!canBulkUploadBeneficiaries) return;
     const sakhiId = editItem?.id || detailItem?.id;
     if (!bulkBPreview?.validRecords?.length || !sakhiId) { toast.error("No valid records"); return; }
     setBulkBUploading(true);
@@ -1081,18 +1088,22 @@ export default function SakhiIncentivesPage() {
               <div style={{ marginTop: "20px", borderTop: "1px solid #E2E8F0", paddingTop: "16px" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px" }}>
                   <div style={{ fontSize: "12px", fontWeight: "700", color: "#059669", textTransform: "uppercase", letterSpacing: "0.06em", display: "flex", alignItems: "center", gap: "6px" }}>
-                    <Users style={{ width: "13px", height: "13px" }} /> Beneficiaries ({beneficiaries.length})
+                    <Users style={{ width: "13px", height: "13px" }} /> Beneficiaries {canViewBeneficiaries && `(${beneficiaries.length})`}
                   </div>
                   <div style={{ display: "flex", gap: "8px" }}>
-                    <button onClick={() => { setShowBulkBModal(true); setBulkBFile(null); setBulkBPreview(null); }} style={{ background: "#F0FDF4", color: "#15803D", border: "1px solid #A7F3D0", borderRadius: "7px", padding: "5px 12px", fontSize: "12px", fontWeight: "700", cursor: "pointer", display: "flex", alignItems: "center", gap: "5px" }}>
-                      <Upload style={{ width: "12px", height: "12px" }} /> Bulk Upload
-                    </button>
-                    <button onClick={handleOpenAddBeneficiary} style={{ background: "#059669", color: "#fff", border: "none", borderRadius: "7px", padding: "5px 12px", fontSize: "12px", fontWeight: "700", cursor: "pointer", display: "flex", alignItems: "center", gap: "5px" }}>
-                      <Plus style={{ width: "12px", height: "12px" }} /> Add Beneficiary
-                    </button>
+                    {canBulkUploadBeneficiaries && (
+                      <button onClick={() => { setShowBulkBModal(true); setBulkBFile(null); setBulkBPreview(null); }} style={{ background: "#F0FDF4", color: "#15803D", border: "1px solid #A7F3D0", borderRadius: "7px", padding: "5px 12px", fontSize: "12px", fontWeight: "700", cursor: "pointer", display: "flex", alignItems: "center", gap: "5px" }}>
+                        <Upload style={{ width: "12px", height: "12px" }} /> Bulk Upload
+                      </button>
+                    )}
+                    {canAddBeneficiary && (
+                      <button onClick={handleOpenAddBeneficiary} style={{ background: "#059669", color: "#fff", border: "none", borderRadius: "7px", padding: "5px 12px", fontSize: "12px", fontWeight: "700", cursor: "pointer", display: "flex", alignItems: "center", gap: "5px" }}>
+                        <Plus style={{ width: "12px", height: "12px" }} /> Add Beneficiary
+                      </button>
+                    )}
                   </div>
                 </div>
-                {bLoading ? (
+                {!canViewBeneficiaries ? null : bLoading ? (
                   <div style={{ textAlign: "center", padding: "20px", color: "#94A3B8", fontSize: "13px" }}>Loading beneficiaries…</div>
                 ) : beneficiaries.length === 0 ? (
                   <div style={{ background: "#F8FAFC", border: "1px dashed #CBD5E1", borderRadius: "10px", padding: "20px", textAlign: "center", color: "#94A3B8" }}>
@@ -1114,8 +1125,12 @@ export default function SakhiIncentivesPage() {
                           </div>
                         </div>
                         <div style={{ display: "flex", gap: "6px", flexShrink: 0, marginLeft: "10px" }}>
-                          <button onClick={() => handleOpenEditBeneficiary(b)} style={{ background: "#F1F5F9", border: "none", borderRadius: "6px", padding: "5px 8px", cursor: "pointer", color: "#0F172A" }}><Edit2 style={{ width: "12px", height: "12px" }} /></button>
-                          <button onClick={() => setDeleteBeneficiaryId(b.id)} style={{ background: "#FEE2E2", border: "none", borderRadius: "6px", padding: "5px 8px", cursor: "pointer", color: "#DC2626" }}><Trash2 style={{ width: "12px", height: "12px" }} /></button>
+                          {canEditBeneficiary && (
+                            <button onClick={() => handleOpenEditBeneficiary(b)} style={{ background: "#F1F5F9", border: "none", borderRadius: "6px", padding: "5px 8px", cursor: "pointer", color: "#0F172A" }}><Edit2 style={{ width: "12px", height: "12px" }} /></button>
+                          )}
+                          {canDeleteBeneficiary && (
+                            <button onClick={() => setDeleteBeneficiaryId(b.id)} style={{ background: "#FEE2E2", border: "none", borderRadius: "6px", padding: "5px 8px", cursor: "pointer", color: "#DC2626" }}><Trash2 style={{ width: "12px", height: "12px" }} /></button>
+                          )}
                         </div>
                       </div>
                     ))}
@@ -1509,21 +1524,25 @@ export default function SakhiIncentivesPage() {
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px" }}>
                     <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
                       <Users style={{ width: "16px", height: "16px", color: "#059669" }} />
-                      <span style={{ fontSize: "13px", fontWeight: "700", color: "#059669" }}>4. Beneficiaries ({beneficiaries.length})</span>
+                      <span style={{ fontSize: "13px", fontWeight: "700", color: "#059669" }}>4. Beneficiaries {canViewBeneficiaries && `(${beneficiaries.length})`}</span>
                     </div>
                     <div style={{ display: "flex", gap: "8px" }}>
-                      <button type="button" onClick={() => { setShowBulkBModal(true); setBulkBFile(null); setBulkBPreview(null); }} style={{ background: "#fff", color: "#15803D", border: "1px solid #A7F3D0", borderRadius: "7px", padding: "5px 12px", fontSize: "12px", fontWeight: "700", cursor: "pointer", display: "flex", alignItems: "center", gap: "5px" }}>
-                        <Upload style={{ width: "12px", height: "12px" }} /> Bulk
-                      </button>
-                      <button type="button" onClick={handleOpenAddBeneficiary} style={{ background: "#059669", color: "#fff", border: "none", borderRadius: "7px", padding: "5px 12px", fontSize: "12px", fontWeight: "700", cursor: "pointer", display: "flex", alignItems: "center", gap: "5px" }}>
-                        <Plus style={{ width: "12px", height: "12px" }} /> Add
-                      </button>
+                      {canBulkUploadBeneficiaries && (
+                        <button type="button" onClick={() => { setShowBulkBModal(true); setBulkBFile(null); setBulkBPreview(null); }} style={{ background: "#fff", color: "#15803D", border: "1px solid #A7F3D0", borderRadius: "7px", padding: "5px 12px", fontSize: "12px", fontWeight: "700", cursor: "pointer", display: "flex", alignItems: "center", gap: "5px" }}>
+                          <Upload style={{ width: "12px", height: "12px" }} /> Bulk
+                        </button>
+                      )}
+                      {canAddBeneficiary && (
+                        <button type="button" onClick={handleOpenAddBeneficiary} style={{ background: "#059669", color: "#fff", border: "none", borderRadius: "7px", padding: "5px 12px", fontSize: "12px", fontWeight: "700", cursor: "pointer", display: "flex", alignItems: "center", gap: "5px" }}>
+                          <Plus style={{ width: "12px", height: "12px" }} /> Add
+                        </button>
+                      )}
                     </div>
                   </div>
-                  {bLoading ? (
+                  {!canViewBeneficiaries ? null : bLoading ? (
                     <div style={{ fontSize: "12px", color: "#94A3B8", textAlign: "center", padding: "10px 0" }}>Loading…</div>
                   ) : beneficiaries.length === 0 ? (
-                    <div style={{ fontSize: "12px", color: "#94A3B8", textAlign: "center", padding: "10px 0" }}>No beneficiaries yet. Click Add to add one.</div>
+                    <div style={{ fontSize: "12px", color: "#94A3B8", textAlign: "center", padding: "10px 0" }}>No beneficiaries added yet.</div>
                   ) : (
                     <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
                       {beneficiaries.map((b, i) => (
@@ -1539,8 +1558,12 @@ export default function SakhiIncentivesPage() {
                             </div>
                           </div>
                           <div style={{ display: "flex", gap: "4px", flexShrink: 0, marginLeft: "8px" }}>
-                            <button type="button" onClick={() => handleOpenEditBeneficiary(b)} style={{ background: "#F1F5F9", border: "none", borderRadius: "5px", padding: "4px 6px", cursor: "pointer" }}><Edit2 style={{ width: "11px", height: "11px" }} /></button>
-                            <button type="button" onClick={() => setDeleteBeneficiaryId(b.id)} style={{ background: "#FEE2E2", border: "none", borderRadius: "5px", padding: "4px 6px", cursor: "pointer", color: "#DC2626" }}><Trash2 style={{ width: "11px", height: "11px" }} /></button>
+                            {canEditBeneficiary && (
+                              <button type="button" onClick={() => handleOpenEditBeneficiary(b)} style={{ background: "#F1F5F9", border: "none", borderRadius: "5px", padding: "4px 6px", cursor: "pointer" }}><Edit2 style={{ width: "11px", height: "11px" }} /></button>
+                            )}
+                            {canDeleteBeneficiary && (
+                              <button type="button" onClick={() => setDeleteBeneficiaryId(b.id)} style={{ background: "#FEE2E2", border: "none", borderRadius: "5px", padding: "4px 6px", cursor: "pointer", color: "#DC2626" }}><Trash2 style={{ width: "11px", height: "11px" }} /></button>
+                            )}
                           </div>
                         </div>
                       ))}
@@ -1646,7 +1669,7 @@ export default function SakhiIncentivesPage() {
       )}
 
       {/* ── Add / Edit Beneficiary Modal ── */}
-      {showBeneficiaryModal && (
+      {showBeneficiaryModal && (editBeneficiary ? canEditBeneficiary : canAddBeneficiary) && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.55)", zIndex: 1200, display: "flex", alignItems: "center", justifyContent: "center", padding: "16px" }} onClick={() => { setShowBeneficiaryModal(false); setEditBeneficiary(null); }}>
           <div style={{ background: "#fff", borderRadius: "14px", width: "100%", maxWidth: "520px", maxHeight: "90vh", overflowY: "auto", boxShadow: "0 20px 60px rgba(0,0,0,0.2)" }} onClick={(e) => e.stopPropagation()}>
             <form onSubmit={handleSaveBeneficiary}>
@@ -1705,7 +1728,7 @@ export default function SakhiIncentivesPage() {
       )}
 
       {/* ── Delete Beneficiary Confirmation ── */}
-      {deleteBeneficiaryId && (
+      {canDeleteBeneficiary && deleteBeneficiaryId && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", zIndex: 1300, display: "flex", alignItems: "center", justifyContent: "center", padding: "20px" }} onClick={() => setDeleteBeneficiaryId(null)}>
           <div style={{ background: "#fff", borderRadius: "12px", padding: "24px", maxWidth: "400px", width: "100%", boxShadow: "0 10px 25px rgba(0,0,0,0.2)" }} onClick={(e) => e.stopPropagation()}>
             <div style={{ display: "flex", alignItems: "center", gap: "10px", color: "#DC2626", marginBottom: "12px" }}>
@@ -1722,7 +1745,7 @@ export default function SakhiIncentivesPage() {
       )}
 
       {/* ── Bulk Beneficiary Upload Modal ── */}
-      {showBulkBModal && (
+      {canBulkUploadBeneficiaries && showBulkBModal && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.55)", zIndex: 1200, display: "flex", alignItems: "center", justifyContent: "center", padding: "16px" }} onClick={() => setShowBulkBModal(false)}>
           <div style={{ background: "#fff", borderRadius: "14px", width: "100%", maxWidth: "580px", maxHeight: "90vh", overflowY: "auto", boxShadow: "0 20px 60px rgba(0,0,0,0.2)" }} onClick={(e) => e.stopPropagation()}>
             <div style={{ padding: "16px 20px", borderBottom: "1px solid #F1F5F9", display: "flex", justifyContent: "space-between", alignItems: "center" }}>

@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { useSelector } from "react-redux";
+import { getSakhiBeneficiaryPermissions } from "@/config/mobilePermissions";
 import { sakhiIncentivesApi } from "@/lib/api";
 import { toast } from "react-toastify";
 import {
@@ -27,6 +29,8 @@ const InfoCard = ({ label, value, color }) => (
 const emptyBeneficiaryForm = { name: "", mobileNumber: "", preferredParty: "AAP", husbandName: "", husbandMobile: "", husbandPreferredParty: "AAP" };
 
 export default function LocalitySakhiSection({ locality, booths = [], onCountChange }) {
+  const user = useSelector(state => state.auth.user);
+  const { view: canViewBeneficiaries, add: canAddBeneficiary, edit: canEditBeneficiary, delete: canDeleteBeneficiary, bulk_upload: canBulkUploadBeneficiaries } = getSakhiBeneficiaryPermissions(user);
   const localityId = locality?.id;
   const localityName = locality?.name || "";
 
@@ -261,14 +265,14 @@ export default function LocalitySakhiSection({ locality, booths = [], onCountCha
 
   // ── Beneficiary handlers ──
   const fetchBeneficiaries = useCallback(async (sakhiId) => {
-    if (!sakhiId) return;
+    if (!canViewBeneficiaries || !sakhiId) return;
     setBLoading(true);
     try {
       const res = await sakhiIncentivesApi.listBeneficiaries(sakhiId);
       if (res?.success) setBeneficiaries(res.data.beneficiaries || []);
     } catch { /* silent */ }
     finally { setBLoading(false); }
-  }, []);
+  }, [canViewBeneficiaries]);
 
   const handleOpenDetail = (item) => { setDetailItem(item); setBeneficiaries([]); fetchBeneficiaries(item.id); };
   const handleOpenAddBeneficiary = () => { setBForm(emptyBeneficiaryForm); setEditBeneficiary(null); setShowBeneficiaryModal(true); };
@@ -276,6 +280,7 @@ export default function LocalitySakhiSection({ locality, booths = [], onCountCha
 
   const handleSaveBeneficiary = async (e) => {
     e.preventDefault();
+    if (editBeneficiary ? !canEditBeneficiary : !canAddBeneficiary) return;
     if (!bForm.name.trim()) { toast.warn("Beneficiary name is required"); return; }
     const sakhiId = editItem?.id || detailItem?.id;
     if (!sakhiId) return;
@@ -291,7 +296,7 @@ export default function LocalitySakhiSection({ locality, booths = [], onCountCha
   };
 
   const handleConfirmDeleteBeneficiary = async () => {
-    if (!deleteBeneficiaryId) return;
+    if (!canDeleteBeneficiary || !deleteBeneficiaryId) return;
     const sakhiId = editItem?.id || detailItem?.id;
     if (!sakhiId) return;
     try {
@@ -304,6 +309,7 @@ export default function LocalitySakhiSection({ locality, booths = [], onCountCha
   const handleBulkFileSelect = (e) => { const f = e.target.files?.[0]; if (!f) return; if (!f.name.match(/\.(xlsx|xls|csv)$/i)) { toast.error("Please select a valid Excel file"); return; } setBulkFile(f); setBulkPreview(null); };
 
   const handleBulkValidate = async () => {
+    if (!canBulkUploadBeneficiaries) return;
     const sakhiId = editItem?.id || detailItem?.id;
     if (!bulkFile || !sakhiId) { toast.error("Please select a file"); return; }
     setBulkParsing(true);
@@ -318,6 +324,7 @@ export default function LocalitySakhiSection({ locality, booths = [], onCountCha
   };
 
   const handleBulkConfirm = async () => {
+    if (!canBulkUploadBeneficiaries) return;
     const sakhiId = editItem?.id || detailItem?.id;
     if (!bulkPreview?.validRecords?.length || !sakhiId) { toast.error("No valid records"); return; }
     setBulkUploading(true);
@@ -699,18 +706,22 @@ export default function LocalitySakhiSection({ locality, booths = [], onCountCha
               <div>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
                   <div style={{ fontSize: 12, fontWeight: 700, color: "#059669", textTransform: "uppercase", letterSpacing: "0.06em", display: "flex", alignItems: "center", gap: 6 }}>
-                    <Users size={13} /> Beneficiaries ({beneficiaries.length})
+                    <Users size={13} /> Beneficiaries {canViewBeneficiaries && `(${beneficiaries.length})`}
                   </div>
                   <div style={{ display: "flex", gap: 8 }}>
-                    <button onClick={() => { setShowBulkModal(true); setBulkFile(null); setBulkPreview(null); }} style={{ background: "#F0FDF4", color: "#15803D", border: "1px solid #A7F3D0", borderRadius: 7, padding: "5px 12px", fontSize: 12, fontWeight: 700, cursor: "pointer", display: "flex", alignItems: "center", gap: 5 }}>
-                      <Upload size={12} /> Bulk Upload
-                    </button>
-                    <button onClick={handleOpenAddBeneficiary} style={{ background: "#059669", color: "#fff", border: "none", borderRadius: 7, padding: "5px 12px", fontSize: 12, fontWeight: 700, cursor: "pointer", display: "flex", alignItems: "center", gap: 5 }}>
-                      <Plus size={12} /> Add Beneficiary
-                    </button>
+                    {canBulkUploadBeneficiaries && (
+                      <button onClick={() => { setShowBulkModal(true); setBulkFile(null); setBulkPreview(null); }} style={{ background: "#F0FDF4", color: "#15803D", border: "1px solid #A7F3D0", borderRadius: 7, padding: "5px 12px", fontSize: 12, fontWeight: 700, cursor: "pointer", display: "flex", alignItems: "center", gap: 5 }}>
+                        <Upload size={12} /> Bulk Upload
+                      </button>
+                    )}
+                    {canAddBeneficiary && (
+                      <button onClick={handleOpenAddBeneficiary} style={{ background: "#059669", color: "#fff", border: "none", borderRadius: 7, padding: "5px 12px", fontSize: 12, fontWeight: 700, cursor: "pointer", display: "flex", alignItems: "center", gap: 5 }}>
+                        <Plus size={12} /> Add Beneficiary
+                      </button>
+                    )}
                   </div>
                 </div>
-                {bLoading ? (
+                {!canViewBeneficiaries ? null : bLoading ? (
                   <div style={{ textAlign: "center", padding: 20, color: "#94A3B8", fontSize: 13 }}>Loading beneficiaries…</div>
                 ) : beneficiaries.length === 0 ? (
                   <div style={{ background: "#F8FAFC", border: "1px dashed #CBD5E1", borderRadius: 10, padding: 20, textAlign: "center", color: "#94A3B8" }}>
@@ -736,8 +747,12 @@ export default function LocalitySakhiSection({ locality, booths = [], onCountCha
                           </div>
                         </div>
                         <div style={{ display: "flex", gap: 6, flexShrink: 0, marginLeft: 10 }}>
-                          <button onClick={() => handleOpenEditBeneficiary(b)} style={{ background: "#F1F5F9", border: "none", borderRadius: 5, padding: "5px 7px", cursor: "pointer", color: "#0F172A" }}><Edit2 size={12} /></button>
-                          <button onClick={() => setDeleteBeneficiaryId(b.id)} style={{ background: "#FEE2E2", border: "none", borderRadius: 5, padding: "5px 7px", cursor: "pointer", color: "#DC2626" }}><Trash2 size={12} /></button>
+                          {canEditBeneficiary && (
+                            <button onClick={() => handleOpenEditBeneficiary(b)} style={{ background: "#F1F5F9", border: "none", borderRadius: 5, padding: "5px 7px", cursor: "pointer", color: "#0F172A" }}><Edit2 size={12} /></button>
+                          )}
+                          {canDeleteBeneficiary && (
+                            <button onClick={() => setDeleteBeneficiaryId(b.id)} style={{ background: "#FEE2E2", border: "none", borderRadius: 5, padding: "5px 7px", cursor: "pointer", color: "#DC2626" }}><Trash2 size={12} /></button>
+                          )}
                         </div>
                       </div>
                     ))}
@@ -948,21 +963,25 @@ export default function LocalitySakhiSection({ locality, booths = [], onCountCha
                 <div style={{ margin: "0 20px 16px", border: "1px solid #D1FAE5", borderRadius: "10px", padding: "14px", background: "#F0FDF4" }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
                     <div style={{ fontSize: "12px", fontWeight: "700", color: "#059669", textTransform: "uppercase", letterSpacing: "0.06em", display: "flex", alignItems: "center", gap: "6px" }}>
-                      <Users size={13} /> Beneficiaries ({beneficiaries.length})
+                      <Users size={13} /> Beneficiaries {canViewBeneficiaries && `(${beneficiaries.length})`}
                     </div>
                     <div style={{ display: "flex", gap: "8px" }}>
-                      <button type="button" onClick={() => { setShowBulkModal(true); setBulkFile(null); setBulkPreview(null); }} style={{ background: "#fff", color: "#15803D", border: "1px solid #A7F3D0", borderRadius: "6px", padding: "4px 10px", fontSize: "12px", fontWeight: "700", cursor: "pointer", display: "flex", alignItems: "center", gap: "4px" }}>
-                        <Upload size={11} /> Bulk
-                      </button>
-                      <button type="button" onClick={handleOpenAddBeneficiary} style={{ background: "#059669", color: "#fff", border: "none", borderRadius: "6px", padding: "4px 10px", fontSize: "12px", fontWeight: "700", cursor: "pointer", display: "flex", alignItems: "center", gap: "4px" }}>
-                        <Plus size={11} /> Add
-                      </button>
+                      {canBulkUploadBeneficiaries && (
+                        <button type="button" onClick={() => { setShowBulkModal(true); setBulkFile(null); setBulkPreview(null); }} style={{ background: "#fff", color: "#15803D", border: "1px solid #A7F3D0", borderRadius: "6px", padding: "4px 10px", fontSize: "12px", fontWeight: "700", cursor: "pointer", display: "flex", alignItems: "center", gap: "4px" }}>
+                          <Upload size={11} /> Bulk
+                        </button>
+                      )}
+                      {canAddBeneficiary && (
+                        <button type="button" onClick={handleOpenAddBeneficiary} style={{ background: "#059669", color: "#fff", border: "none", borderRadius: "6px", padding: "4px 10px", fontSize: "12px", fontWeight: "700", cursor: "pointer", display: "flex", alignItems: "center", gap: "4px" }}>
+                          <Plus size={11} /> Add
+                        </button>
+                      )}
                     </div>
                   </div>
-                  {bLoading ? (
+                  {!canViewBeneficiaries ? null : bLoading ? (
                     <div style={{ fontSize: "12px", color: "#94A3B8", textAlign: "center", padding: "10px 0" }}>Loading…</div>
                   ) : beneficiaries.length === 0 ? (
-                    <div style={{ fontSize: "12px", color: "#94A3B8", textAlign: "center", padding: "10px 0" }}>No beneficiaries yet. Click Add to add one.</div>
+                    <div style={{ fontSize: "12px", color: "#94A3B8", textAlign: "center", padding: "10px 0" }}>No beneficiaries added yet.</div>
                   ) : (
                     <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
                       {beneficiaries.map((b, i) => (
@@ -978,8 +997,12 @@ export default function LocalitySakhiSection({ locality, booths = [], onCountCha
                             </div>
                           </div>
                           <div style={{ display: "flex", gap: "4px", flexShrink: 0, marginLeft: "8px" }}>
-                            <button type="button" onClick={() => handleOpenEditBeneficiary(b)} style={{ background: "#F1F5F9", border: "none", borderRadius: "5px", padding: "4px 6px", cursor: "pointer" }}><Edit2 size={11} /></button>
-                            <button type="button" onClick={() => setDeleteBeneficiaryId(b.id)} style={{ background: "#FEE2E2", border: "none", borderRadius: "5px", padding: "4px 6px", cursor: "pointer", color: "#DC2626" }}><Trash2 size={11} /></button>
+                            {canEditBeneficiary && (
+                              <button type="button" onClick={() => handleOpenEditBeneficiary(b)} style={{ background: "#F1F5F9", border: "none", borderRadius: "5px", padding: "4px 6px", cursor: "pointer" }}><Edit2 size={11} /></button>
+                            )}
+                            {canDeleteBeneficiary && (
+                              <button type="button" onClick={() => setDeleteBeneficiaryId(b.id)} style={{ background: "#FEE2E2", border: "none", borderRadius: "5px", padding: "4px 6px", cursor: "pointer", color: "#DC2626" }}><Trash2 size={11} /></button>
+                            )}
                           </div>
                         </div>
                       ))}
@@ -1025,7 +1048,7 @@ export default function LocalitySakhiSection({ locality, booths = [], onCountCha
       )}
 
       {/* ── Add / Edit Beneficiary Modal ── */}
-      {showBeneficiaryModal && (
+      {showBeneficiaryModal && (editBeneficiary ? canEditBeneficiary : canAddBeneficiary) && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", zIndex: 1200, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }} onClick={() => { setShowBeneficiaryModal(false); setEditBeneficiary(null); }}>
           <div style={{ background: "#fff", borderRadius: 14, width: "100%", maxWidth: 520, maxHeight: "90vh", overflowY: "auto", boxShadow: "0 20px 60px rgba(0,0,0,0.2)" }} onClick={e => e.stopPropagation()}>
             <form onSubmit={handleSaveBeneficiary}>
@@ -1088,7 +1111,7 @@ export default function LocalitySakhiSection({ locality, booths = [], onCountCha
       )}
 
       {/* ── Beneficiary Bulk Upload Modal ── */}
-      {showBulkModal && (
+      {canBulkUploadBeneficiaries && showBulkModal && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", zIndex: 1200, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }} onClick={() => { if (!bulkUploading) { setShowBulkModal(false); setBulkFile(null); setBulkPreview(null); } }}>
           <div style={{ background: "#fff", borderRadius: 14, width: "100%", maxWidth: 600, maxHeight: "90vh", overflowY: "auto", boxShadow: "0 20px 60px rgba(0,0,0,0.2)" }} onClick={e => e.stopPropagation()}>
             <div style={{ padding: "16px 20px", borderBottom: "1px solid #F1F5F9", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
@@ -1154,7 +1177,7 @@ export default function LocalitySakhiSection({ locality, booths = [], onCountCha
       )}
 
       {/* ── Delete Beneficiary Confirmation ── */}
-      {deleteBeneficiaryId && (
+      {canDeleteBeneficiary && deleteBeneficiaryId && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", zIndex: 1300, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }} onClick={() => setDeleteBeneficiaryId(null)}>
           <div style={{ background: "#fff", borderRadius: 12, padding: 20, maxWidth: 380, width: "100%", boxShadow: "0 20px 60px rgba(0,0,0,0.2)" }} onClick={e => e.stopPropagation()}>
             <h4 style={{ margin: "0 0 8px", fontSize: 15, fontWeight: 700, color: "#0F172A" }}>Delete Beneficiary?</h4>

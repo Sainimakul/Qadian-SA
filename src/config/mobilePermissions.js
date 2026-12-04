@@ -1,6 +1,7 @@
 export const ACTION_LABELS = {
   view:               "View",
   add:                "Add",
+  add_for_others:     "Add for Others",
   edit:               "Edit",
   bulk_upload:        "Bulk Upload",
   delete:             "Delete",
@@ -156,10 +157,11 @@ export const MOBILE_MODULES = [
   {
     key: "shifts",
     title: "Shifts & Check-ins",
-    description: "View shifts, schedule shifts, and start/end shift check-ins",
+    description: "View shifts, schedule for yourself or your team, and check in",
     icon: "Clock",
     bottomTab: true,
-    actions: ["view", "add", "edit", "checkin"],
+    actions: ["view", "add", "add_for_others", "edit", "checkin"],
+    actionLabels: { add: "Self Add", add_for_others: "Add for Others" },
   },
   {
     key: "timesheets",
@@ -239,10 +241,18 @@ export const MOBILE_MODULES = [
   {
     key: "sakhi",
     title: "MMMDSY Sakhi Data",
-    description: "Sakhi incentive records, add, bulk upload, edit, and manage beneficiaries",
+    description: "View, add, upload, edit, and delete Sakhi incentive records",
     icon: "HeartHandshake",
     bottomTab: true,
-    actions: ["view", "add", "bulk_upload", "edit", "delete", "manage"],
+    actions: ["view", "add", "bulk_upload", "edit", "delete"],
+  },
+  {
+    key: "sakhi_beneficiaries",
+    title: "Sakhi Beneficiaries",
+    description: "Actions for the beneficiaries linked to a Sakhi record",
+    icon: "Users",
+    actions: ["view", "add", "bulk_upload", "edit", "delete"],
+    actionLabels: { add: "Add Manually" },
   },
   {
     key: "visiting",
@@ -260,20 +270,6 @@ export const MOBILE_MODULES = [
     bottomTab: true,
     actions: ["view", "add", "bulk_upload", "edit", "delete"],
   },
-  {
-    key: "notifications",
-    title: "Notifications",
-    description: "In-app notification inbox and alerts",
-    icon: "BellPlus",
-    actions: ["view"],
-  },
-  {
-    key: "profile",
-    title: "Profile & Corrections",
-    description: "View profile, update availability/skills/phone, and request corrections",
-    icon: "UserCheck",
-    actions: ["view", "edit", "request_correction"],
-  },
 ];
 
 const SHARED_HOME_DEFAULTS = [
@@ -284,8 +280,24 @@ const SHARED_HOME_DEFAULTS = [
   "home.notifications",
 ];
 
+const ALWAYS_ON_MOBILE_PERMISSIONS = [
+  "notifications.view",
+  "profile.view",
+  "profile.edit",
+  "profile.request_correction",
+];
+
+const BENEFICIARY_PERMISSIONS = [
+  "sakhi_beneficiaries.view",
+  "sakhi_beneficiaries.add",
+  "sakhi_beneficiaries.bulk_upload",
+  "sakhi_beneficiaries.edit",
+  "sakhi_beneficiaries.delete",
+];
+
 export const ROLE_DEFAULT_PERMISSIONS = {
   manager: [
+    ...ALWAYS_ON_MOBILE_PERMISSIONS,
     ...SHARED_HOME_DEFAULTS,
     "tab.home",
     "tab.voters",
@@ -304,6 +316,7 @@ export const ROLE_DEFAULT_PERMISSIONS = {
     "team.edit",
     "shifts.view",
     "shifts.add",
+    "shifts.add_for_others",
     "shifts.edit",
     "shifts.checkin",
     "timesheets.view",
@@ -340,7 +353,7 @@ export const ROLE_DEFAULT_PERMISSIONS = {
     "sakhi.bulk_upload",
     "sakhi.edit",
     "sakhi.delete",
-    "sakhi.manage",
+    ...BENEFICIARY_PERMISSIONS,
     "visiting.view",
     "visiting.add",
     "visiting.bulk_upload",
@@ -351,12 +364,9 @@ export const ROLE_DEFAULT_PERMISSIONS = {
     "booth_committee.bulk_upload",
     "booth_committee.edit",
     "booth_committee.delete",
-    "notifications.view",
-    "profile.view",
-    "profile.edit",
-    "profile.request_correction",
   ],
   volunteer: [
+    ...ALWAYS_ON_MOBILE_PERMISSIONS,
     ...SHARED_HOME_DEFAULTS,
     "tab.home",
     "tab.voters",
@@ -370,6 +380,7 @@ export const ROLE_DEFAULT_PERMISSIONS = {
     "families.delete",
     "booths.view",
     "shifts.view",
+    "shifts.add",
     "shifts.checkin",
     "timesheets.view",
     "timesheets.add",
@@ -388,33 +399,6 @@ export const ROLE_DEFAULT_PERMISSIONS = {
     "vote_day.view",
     "vote_day.add",
     "ground_surveys.add",
-    "key_persons.view",
-    "key_persons.add",
-    "key_persons.bulk_upload",
-    "do_letters.view",
-    "do_letters.add",
-    "do_letters.edit",
-    "do_letters.delete",
-    "sakhi.view",
-    "sakhi.add",
-    "sakhi.bulk_upload",
-    "sakhi.edit",
-    "sakhi.delete",
-    "sakhi.manage",
-    "visiting.view",
-    "visiting.add",
-    "visiting.bulk_upload",
-    "visiting.edit",
-    "visiting.delete",
-    "booth_committee.view",
-    "booth_committee.add",
-    "booth_committee.bulk_upload",
-    "booth_committee.edit",
-    "booth_committee.delete",
-    "notifications.view",
-    "profile.view",
-    "profile.edit",
-    "profile.request_correction",
   ],
 };
 
@@ -452,6 +436,26 @@ export function getAllMobilePermissionKeys(role) {
   return [...tabKeys, ...modKeys];
 }
 
+// Apply saved Manage Beneficiaries overrides to the split permissions.
+function applyLegacyBeneficiaryPermissions(effective, stored) {
+  const legacyKey = 'sakhi.manage';
+  const legacyGrant = effective.has(legacyKey);
+  const legacyRevoke = stored.some(token => token.startsWith('-') && token.slice(1).trim() === legacyKey);
+  if (!legacyGrant && !legacyRevoke) return effective;
+
+  const explicitKeys = new Set(stored.map(token => token.replace(/^[+-]/, '').trim()));
+  for (const key of BENEFICIARY_PERMISSIONS) {
+    if (explicitKeys.has(key)) continue;
+    if (legacyGrant && (key !== 'sakhi_beneficiaries.bulk_upload' || effective.has('sakhi.bulk_upload'))) {
+      effective.add(key);
+    } else {
+      effective.delete(key);
+    }
+  }
+  effective.delete(legacyKey);
+  return effective;
+}
+
 /**
  * Resolve effective mobile permission list for a manager/volunteer from stored
  * user.permissions (supports empty array -> role defaults, +/- overrides, or flat arrays).
@@ -480,10 +484,10 @@ export function resolveMobilePermissions(role, rawPermissions = []) {
         effective.add(token);
       }
     });
-    return Array.from(effective).filter(k => validKeys.has(k));
+    return Array.from(applyLegacyBeneficiaryPermissions(effective, list)).filter(k => validKeys.has(k));
   }
 
-  return Array.from(new Set(list)).filter(k => validKeys.has(k));
+  return Array.from(applyLegacyBeneficiaryPermissions(new Set(list), list)).filter(k => validKeys.has(k));
 }
 
 /**
@@ -512,7 +516,7 @@ export function serializeMobilePermissions(role, activePermissions = []) {
 
 export function getMobileOverrideSummary(role, rawPermissions = []) {
   const normRole = (role || "").toLowerCase();
-  const defaults = new Set(ROLE_DEFAULT_PERMISSIONS[normRole] || []);
+  const defaults = new Set(resolveMobilePermissions(normRole));
   const effective = resolveMobilePermissions(normRole, rawPermissions);
   const effectiveSet = new Set(effective);
   const allKeys = getAllMobilePermissionKeys(normRole);
@@ -528,4 +532,14 @@ export function getMobileOverrideSummary(role, rawPermissions = []) {
     totalCount: allKeys.length,
     isDefault: granted.length === 0 && revoked.length === 0,
   };
+}
+
+export function getSakhiBeneficiaryPermissions(user) {
+  const role = user?.role;
+  const stored = Array.isArray(user?.permissions) ? user.permissions : [];
+  const unrestricted = role === "superadmin" || role === "super_manager" || stored.includes("*");
+  const effective = new Set(resolveMobilePermissions(role, stored));
+  return Object.fromEntries(BENEFICIARY_PERMISSIONS.map(key => [
+    key.split(".")[1], unrestricted || effective.has(key),
+  ]));
 }
